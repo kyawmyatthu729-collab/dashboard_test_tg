@@ -53,6 +53,7 @@ DEFAULT_STATE = {
     "page_index": 0,
     "current_date": "",
     "wished_date": "",
+    "posted_celebrations": [], # ["hbd_123", "rs_11_22"] — ယနေ့ ပို့စ်တင်ပြီးသား စာရင်း
     "celebration_links": {},   # {"hbd_123": "https://t.me/c/...", "rs_11_22": "https://t.me/c/..."}
     "last_wish_msgs": {},      # {"hbd_123": 9876, "rs_11_22": 9880}
     "wish_turn_index": 0,
@@ -712,7 +713,7 @@ async def update_external_data() -> str:
 
 # ================= CELEBRATION PHOTO POSTS (TOPIC 428589) & ROTATING SHORT WISHES (TOPIC 1) =================
 HBD_LONG_TEMPLATES = [
-    "ဒီနေ့ဟာ {mention} ({uname}) ရဲ့ မင်္ဂလာရှိသော မွေးနေ့လေး ဖြစ်ပါတယ်! 🎂\n\nမွေးနေ့မှစ၍ နောင်နှစ်ပေါင်းများစွာတိုင် စိတ်ချမ်းသာ ကိုယ်ကျန်းမာစွာနဲ့ လိုအင်ဆန္ဒတွေ အားလုံး တစ်လုံးတစ်ဝတည်း ပြည့်ဝပါစေလို့ **Admin Team မှ** ဆုတောင်းဂုဏ်ပြုပေးလိုက်ပါတယ် 🥂✨",
+    "ဒီနေ့ဟာ {mention} ({uname}) ရဲ့  မွေးနေ့လေး ဖြစ်ပါတယ်! 🎂\n\nမွေးနေ့မှစ၍ နောင်နှစ်ပေါင်းများစွာတိုင် စိတ်ချမ်းသာ ကိုယ်ကျန်းမာစွာနဲ့ လိုအင်ဆန္ဒတွေ အားလုံး တစ်လုံးတစ်ဝတည်း ပြည့်ဝပါစေလို့ **Admin Team မှ** ဆုတောင်းဂုဏ်ပြုပေးလိုက်ပါတယ် 🥂✨",
     "ပျော်ရွှင်စရာ မွေးနေ့လေး ဖြစ်ပါစေ {mention} ({uname}) ရေ! 🥳🎈\n\nဘဝခရီးလမ်းတစ်လျှောက် အခက်အခဲမှန်သမျှ ကျော်လွှားနိုင်ပြီး အောင်မြင်မှုတွေ၊ ပျော်ရွှင်မှုတွေ အမြဲပိုင်ဆိုင်နိုင်ပါစေလို့ **Admin Team မှ** ဂုဏ်ပြုဆုတောင်းပေးလိုက်ပါတယ် 🌟🎂",
     "Happy Birthday ပါ {mention} ({uname})! 🎊🎁\n\nဒီမွေးနေ့ရက်မြတ်လေးကစပြီး ကျန်းမာရွှင်လန်းခြင်း၊ ချစ်ခင်ရသူတွေနဲ့အတူ ပျော်ရွှင်စရာ နေ့ရက်များစွာ ဖြတ်သန်းနိုင်ခြင်းတို့နဲ့ ပြည့်စုံပါစေလို့ **Admin Team မှ** ဆုမွန်ကောင်း တောင်းပေးလိုက်ပါတယ် 💖✨",
     "Happy Birthday ပါ {mention} ({uname}) ရေ! 🕯️🍰\n\nမျှော်မှန်းထားတဲ့ ရည်မှန်းချက် ပန်းတိုင်တိုင်းကို အမြန်ဆုံး လျှောက်လှမ်းနိုင်ပြီး စိတ်၏ချမ်းသာခြင်း၊ ကိုယ်၏ကျန်းမာခြင်းတို့နဲ့ အမြဲပြည့်စုံပါစေလို့ **Admin Team မှ** ဂုဏ်ပြုဆုတောင်းပေးလိုက်ပါတယ် 🥂🌟",
@@ -747,24 +748,32 @@ async def get_user_profile_photo_file(uid: int, tag: str):
 
 async def send_daily_celebrations(now: datetime.datetime):
     today_key = now.strftime("%Y-%m-%d")
-    if state.get("wished_date") == today_key:
-        return
 
-    state["celebration_links"] = {}
-    state["last_wish_msgs"] = {}
-    state["wish_turn_index"] = 0
-    state["last_wish_sent_ts"] = 0.0
+    # ရက်အသစ်ပြောင်းလျှင် ယနေ့ မှတ်တမ်းဟောင်းများကို Reset လုပ်မည်
+    if state.get("wished_date") != today_key:
+        state["wished_date"] = today_key
+        state["posted_celebrations"] = []
+        state["celebration_links"] = {}
+        state["last_wish_msgs"] = {}
+        state["wish_turn_index"] = 0
+        state["last_wish_sent_ts"] = 0.0
 
+    posted_list = state.setdefault("posted_celebrations", [])
     today_bdays = get_today_birthdays(now)
     today_annis = get_today_anniversaries(now)
     topic_arg = {"reply_to_message_id": CELEBRATION_TOPIC_ID} if CELEBRATION_TOPIC_ID else {}
+    any_new_posted = False
 
-    # 1. တစ်ဦးချင်းစီ Profile ပုံ + မတူညီသော ဆုတောင်းစာဖြင့် Topic 428589 သို့ ပို့ခြင်း (Pin မထိုးပါ)
+    # 1. မတင်ရသေးသော မွေးနေ့ရှင် တစ်ဦးချင်းစီအတွက် Profile ပုံ + မတူညီသော ဆုတောင်းစာဖြင့် Topic 428589 သို့ ပို့ခြင်း
     shuffled_wishes = HBD_LONG_TEMPLATES.copy()
     random.shuffle(shuffled_wishes)
 
     for idx, b in enumerate(today_bdays):
         uid = int(b["uid"])
+        hbd_key = f"hbd_{uid}"
+        if hbd_key in posted_list:
+            continue
+
         name = b["name"]
         uname_str = f"@{b['username']}" if b.get("username") else f"ID: `{uid}`"
         mention = f"**{user_link(uid, name)}**"
@@ -803,14 +812,20 @@ async def send_daily_celebrations(now: datetime.datetime):
             if pfp_path and os.path.exists(pfp_path):
                 os.remove(pfp_path)
 
+        posted_list.append(hbd_key)
+        any_new_posted = True
         if sent_msg:
-            state["celebration_links"][f"hbd_{uid}"] = build_topic_post_link(sent_msg.id, CELEBRATION_TOPIC_ID)
+            state.setdefault("celebration_links", {})[hbd_key] = build_topic_post_link(sent_msg.id, CELEBRATION_TOPIC_ID)
         await asyncio.sleep(1.0)
 
-    # 2. Anniversary အတွဲများအတွက် Profile ပုံ ၂ ပုံယူပြီး Topic 428589 သို့ ပို့ခြင်း (Pin မထိုးပါ)
+    # 2. မတင်ရသေးသော Anniversary အတွဲများအတွက် Profile ပုံ ၂ ပုံယူပြီး Topic 428589 သို့ ပို့ခြင်း
     for yrs, r in today_annis:
         uid1, name1 = int(r["uid1"]), r["name1"]
         uid2, name2 = int(r["uid2"]), r["name2"]
+        pair_key = f"rs_{uid1}_{uid2}"
+        if pair_key in posted_list:
+            continue
+
         u1_str = f"@{r['user1']}" if r.get("user1") else f"ID: `{uid1}`"
         u2_str = f"@{r['user2']}" if r.get("user2") else f"ID: `{uid2}`"
         p1 = f"**{user_link(uid1, name1)}**"
@@ -829,7 +844,6 @@ async def send_daily_celebrations(now: datetime.datetime):
         pfp2 = await get_user_profile_photo_file(uid2, "rs2")
         valid_photos = [p for p in (pfp1, pfp2) if p and os.path.exists(p)]
         sent_msg = None
-        pair_key = f"rs_{uid1}_{uid2}"
 
         try:
             if len(valid_photos) >= 2:
@@ -866,12 +880,14 @@ async def send_daily_celebrations(now: datetime.datetime):
                 if os.path.exists(p):
                     os.remove(p)
 
+        posted_list.append(pair_key)
+        any_new_posted = True
         if sent_msg:
-            state["celebration_links"][pair_key] = build_topic_post_link(sent_msg.id, CELEBRATION_TOPIC_ID)
+            state.setdefault("celebration_links", {})[pair_key] = build_topic_post_link(sent_msg.id, CELEBRATION_TOPIC_ID)
         await asyncio.sleep(1.0)
 
-    state["wished_date"] = today_key
-    await save_backup_to_log(f"Celebrations Posted ({today_key})")
+    if any_new_posted:
+        await save_backup_to_log(f"Celebrations Posted ({today_key})")
 
 # ================= GENERAL TOPIC (ID 1) ROTATING SHORT WISHES =================
 async def send_rotating_short_wish():
@@ -1102,6 +1118,8 @@ async def member_self_add_birthday(client, message):
         f"✅ {user_link(uid, name)} ၏ မွေးနေ့ (`{day} {month}`) ကို စာရင်းသွင်းလိုက်ပါပြီ 🎂",
         parse_mode=ParseMode.MARKDOWN
     )
+    # ယနေ့မွေးနေ့ဖြစ်ပါက Topic 428589 တွင် ချက်ချင်း ဆုတောင်းပို့စ်တင်ပေးမည်
+    await send_daily_celebrations(get_now())
 
 # ================= OWNER-ONLY COMMANDS =================
 @app.on_message(filters.command(["board", "initdash"]) & owner_only)
@@ -1204,6 +1222,8 @@ async def add_birthday(client, message):
     state["birthdays"].append({"uid": uid, "name": name, "username": uname, "day": int(day), "month": month})
     await save_backup_to_log(f"Auto Backup (Owner Add HBD): {name}")
     await message.reply(f"✅ {user_link(uid, name)} ရဲ့ မွေးနေ့ (`{day} {month}`) ကို စာရင်းသွင်းပြီး Log Channel တွင် သိမ်းဆည်းပြီးပါပြီ။", parse_mode=ParseMode.MARKDOWN)
+    # ယနေ့မွေးနေ့ဖြစ်ပါက Topic 428589 တွင် ချက်ချင်း ဆုတောင်းပို့စ်တင်ပေးမည်
+    await send_daily_celebrations(get_now())
 
 @app.on_message(filters.command("hbdlist") & owner_only)
 async def list_birthdays(client, message):
@@ -1280,6 +1300,8 @@ async def add_relationship(client, message):
     p1 = user_link(uid1, name1)
     p2 = user_link(uid2, name2)
     await message.reply(f"💑 {p1} ❤️ {p2} အတွဲကို (`{day} {month} {year}`) မှစတင်၍ စာရင်းသွင်းပြီး Log Channel တွင် သိမ်းဆည်းပြီးပါပြီ။", parse_mode=ParseMode.MARKDOWN)
+    # ယနေ့ Anniversary ဖြစ်ပါက Topic 428589 တွင် ချက်ချင်း ဂုဏ်ပြုပို့စ်တင်ပေးမည်
+    await send_daily_celebrations(get_now())
 
 @app.on_message(filters.command("rslist") & owner_only)
 async def list_relationships(client, message):
