@@ -17,6 +17,7 @@ import aiohttp
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from pyrogram import Client, filters
 from pyrogram.enums import ParseMode, ChatMemberStatus
+from pyrogram.types import InputMediaPhoto
 from pyrogram.errors import MessageNotModified, FloodWait, UserNotParticipant
 
 # ================= CONFIGURATION =================
@@ -26,8 +27,10 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "your_bot_token")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
 OWNER_ID = int(os.environ.get("OWNER_ID", "123456789"))
-TARGET_GROUP_ID = int(os.environ.get("TARGET_GROUP_ID", "-1001234567890"))
-TARGET_TOPIC_ID = int(os.environ.get("TARGET_TOPIC_ID", "0"))
+TARGET_GROUP_ID = int(os.environ.get("TARGET_GROUP_ID", "-1002672484902"))
+TARGET_TOPIC_ID = int(os.environ.get("TARGET_TOPIC_ID", "0"))          # Billboard Topic ID
+CELEBRATION_TOPIC_ID = int(os.environ.get("CELEBRATION_TOPIC_ID", "428589"))  # HBD/Anni Photo Post Topic
+GENERAL_TOPIC_ID = int(os.environ.get("GENERAL_TOPIC_ID", "1"))        # General Chat Topic for Rotating Short Wishes
 LOG_CHANNEL_ID = int(os.environ.get("LOG_CHANNEL_ID", "-1009876543210"))
 
 MM_TZ = datetime.timezone(datetime.timedelta(hours=6, minutes=30))
@@ -50,6 +53,10 @@ DEFAULT_STATE = {
     "page_index": 0,
     "current_date": "",
     "wished_date": "",
+    "celebration_links": {},   # {"hbd_123": "https://t.me/c/...", "rs_11_22": "https://t.me/c/..."}
+    "last_wish_msgs": {},      # {"hbd_123": 9876, "rs_11_22": 9880}
+    "wish_turn_index": 0,
+    "last_wish_sent_ts": 0.0,
     "chat_counts": {},
     "birthdays": [],
     "relationships": []
@@ -76,13 +83,23 @@ def get_http_session():
     }
     return aiohttp.ClientSession(connector=connector, headers=headers)
 
-# ================= USER RESOLVER & SAFE MARKDOWN MENTION =================
+# ================= USER RESOLVER & LINK BUILDERS =================
 def clean_md(text: str) -> str:
     return re.sub(r"[\[\]\*_`~#]", "", str(text)).strip() or "User"
 
 def user_link(uid: int, name: str) -> str:
     safe_name = clean_md(name)
     return f"[{safe_name}](tg://user?id={uid})"
+
+def build_topic_post_link(msg_id: int, topic_id: int = CELEBRATION_TOPIC_ID) -> str:
+    raw_chat_id = str(TARGET_GROUP_ID)
+    if raw_chat_id.startswith("-100"):
+        raw_chat_id = raw_chat_id[4:]
+    elif raw_chat_id.startswith("-"):
+        raw_chat_id = raw_chat_id[1:]
+    if topic_id and topic_id > 1:
+        return f"https://t.me/c/{raw_chat_id}/{topic_id}/{msg_id}"
+    return f"https://t.me/c/{raw_chat_id}/{msg_id}"
 
 async def resolve_user_target(target: str):
     clean_target = target.strip()
@@ -118,7 +135,6 @@ async def is_user_in_group(uid: int) -> bool:
     except UserNotParticipant:
         return False
     except Exception:
-        # API error/timeout ဖြစ်လျှင် မှားမဖျက်မိစေရန် True ပြန်မည်
         return True
 
 async def remove_departed_user_records(uid: int) -> bool:
@@ -217,7 +233,7 @@ FIXED_OBSERVANCES = {
     (10, 10): "🧠 ကမ္ဘာ့စိတ်ကျန်းမာရေးနေ့ (Mental Health Day)",
     (10, 16): "🍚 ကမ္ဘာ့စားနပ်ရိက္ခာနေ့ (World Food Day)",
     (10, 24): "🇺🇳 ကုလသမဂ္ဂနေ့ (United Nations Day)",
-    (10, 31): "🎃 ဟALLOWEEN နေ့ (Halloween)",
+    (10, 31): "🎃 ဟယ်လိုဝင်းနေ့ (Halloween)",
     (11, 14): "🩺 ကမ္ဘာ့ဆီးချိုရောဂါကာကွယ်ရေးနေ့",
     (11, 19): "👨 အပြည်ပြည်ဆိုင်ရာ အမျိုးသားများနေ့ (Men's Day)",
     (11, 20): "🧒 ကမ္ဘာ့ကလေးများနေ့ (Universal Children's Day)",
@@ -694,55 +710,237 @@ async def update_external_data() -> str:
     print(summary)
     return summary
 
-# ================= DAILY WISHES & TOP 3 ANNOUNCEMENTS =================
+# ================= CELEBRATION PHOTO POSTS (TOPIC 428589) & ROTATING SHORT WISHES (TOPIC 1) =================
+HBD_LONG_TEMPLATES = [
+    "ဒီနေ့ဟာ အဖွဲ့သား {mention} ({uname}) ရဲ့ မင်္ဂလာရှိသော မွေးနေ့လေး ဖြစ်ပါတယ်! 🎂\n\nမွေးနေ့မှစ၍ နောင်နှစ်ပေါင်းများစွာတိုင် စိတ်ချမ်းသာ ကိုယ်ကျန်းမာစွာနဲ့ လိုအင်ဆန္ဒတွေ အားလုံး တစ်လုံးတစ်ဝတည်း ပြည့်ဝပါစေလို့ **Admin Team မှ** ဆုတောင်းဂုဏ်ပြုပေးလိုက်ပါတယ် 🥂✨",
+    "ပျော်ရွှင်စရာ မွေးနေ့လေး ဖြစ်ပါစေ {mention} ({uname}) ရေ! 🥳🎈\n\nဘဝခရီးလမ်းတစ်လျှောက် အခက်အခဲမှန်သမျှ ကျော်လွှားနိုင်ပြီး အောင်မြင်မှုတွေ၊ ပျော်ရွှင်မှုတွေ အမြဲပိုင်ဆိုင်နိုင်ပါစေလို့ **Admin Team မှ** ဂုဏ်ပြုဆုတောင်းပေးလိုက်ပါတယ် 🌟🎂",
+    "Happy Birthday ပါ {mention} ({uname})! 🎊🎁\n\nဒီမွေးနေ့ရက်မြတ်လေးကစပြီး ကျန်းမာရွှင်လန်းခြင်း၊ ချစ်ခင်ရသူတွေနဲ့အတူ ပျော်ရွှင်စရာ နေ့ရက်များစွာ ဖြတ်သန်းနိုင်ခြင်းတို့နဲ့ ပြည့်စုံပါစေလို့ **Admin Team မှ** ဆုမွန်ကောင်း တောင်းပေးလိုက်ပါတယ် 💖✨",
+    "မွေးနေ့မင်္ဂလာပါ {mention} ({uname}) ရေ! 🕯️🍰\n\nမျှော်မှန်းထားတဲ့ ရည်မှန်းချက် ပန်းတိုင်တိုင်းကို အမြန်ဆုံး လျှောက်လှမ်းနိုင်ပြီး စိတ်၏ချမ်းသာခြင်း၊ ကိုယ်၏ကျန်းမာခြင်းတို့နဲ့ အမြဲပြည့်စုံပါစေလို့ **Admin Team မှ** ဂုဏ်ပြုဆုတောင်းပေးလိုက်ပါတယ် 🥂🌟",
+    "ဒီနေ့ကျရောက်တဲ့ မွေးနေ့ရက်မြတ်မှာ {mention} ({uname}) တစ်ယောက် အပျော်ရွှင်ဆုံး ဖြစ်ပါစေ! 🎉💐\n\nအရာရာတိုင်း အဆင်ပြေချောမွေ့ပြီး ကံကောင်းခြင်း လက်ဆောင်မွန်တွေ အမြဲရရှိပိုင်ဆိုင်နိုင်ပါစေလို့ **Admin Team မှ** ဆုတောင်းဂုဏ်ပြုပေးလိုက်ပါတယ် 🎂✨",
+    "Special Birthday Wishes to {mention} ({uname})! 🥳✨\n\nနှစ်သစ်တစ်နှစ် တိုးလာတာနဲ့အမျှ အောင်မြင်မှုအသစ်တွေ၊ ပျော်ရွှင်စရာ အမှတ်တရကောင်းတွေ အများကြီး ပိုင်ဆိုင်နိုင်ပါစေလို့ **Admin Team မှ** ဂုဏ်ပြုဆုတောင်းပေးလိုက်ပါတယ် 🎁🥂"
+]
+
+HBD_SHORT_TEMPLATES = [
+    "🎂 မွေးနေ့မှာ ပျော်ရွှင်ပါစေ {link} ရေ 🎉",
+    "🥳 Happy Birthday ပါ {link} ရေ 🥂✨",
+    "🎂 ပျော်ရွှင်စရာ မွေးနေ့လေး ဖြစ်ပါစေ {link} 💖",
+    "🎈 မွေးနေ့မှစ၍ လိုအင်ဆန္ဒတွေ ပြည့်ဝပါစေ {link} 🌟",
+    "🍰 Happy Birthday to you {link} 🥳🎁"
+]
+
+ANNI_SHORT_TEMPLATES = [
+    "💑 Happy Anniversary ပါ {link1} ❤️ {link2} တို့ရေ 🥂✨",
+    "💖 ထာဝရ ပျော်ရွှင်ချစ်ခင်ကြပါစေ {link1} ❤️ {link2} 🌹",
+    "🥂 နှစ်ပတ်လည်နေ့လေးမှာ ပျော်ရွှင်ကြပါစေ {link1} ❤️ {link2} 💕"
+]
+
+async def get_user_profile_photo_file(uid: int, tag: str):
+    try:
+        async for photo in app.get_chat_photos(uid, limit=1):
+            os.makedirs("tmp_pfp", exist_ok=True)
+            file_path = os.path.join("tmp_pfp", f"{tag}_{uid}.jpg")
+            downloaded = await app.download_media(photo.file_id, file_name=file_path)
+            return downloaded
+    except Exception as e:
+        print(f"⚠️ PFP fetch err ({uid}): {e}")
+    return None
+
 async def send_daily_celebrations(now: datetime.datetime):
     today_key = now.strftime("%Y-%m-%d")
     if state.get("wished_date") == today_key:
         return
 
-    topic_arg = {"reply_to_message_id": TARGET_TOPIC_ID} if TARGET_TOPIC_ID else {}
+    state["celebration_links"] = {}
+    state["last_wish_msgs"] = {}
+    state["wish_turn_index"] = 0
+    state["last_wish_sent_ts"] = 0.0
+
     today_bdays = get_today_birthdays(now)
     today_annis = get_today_anniversaries(now)
+    topic_arg = {"reply_to_message_id": CELEBRATION_TOPIC_ID} if CELEBRATION_TOPIC_ID else {}
 
-    if today_bdays:
-        mentions = ", ".join([f"**{user_link(b['uid'], b['name'])}**" for b in today_bdays])
+    # 1. တစ်ဦးချင်းစီ Profile ပုံ + မတူညီသော ဆုတောင်းစာဖြင့် Topic 428589 သို့ ပို့ခြင်း (Pin မထိုးပါ)
+    shuffled_wishes = HBD_LONG_TEMPLATES.copy()
+    random.shuffle(shuffled_wishes)
+
+    for idx, b in enumerate(today_bdays):
+        uid = int(b["uid"])
+        name = b["name"]
+        uname_str = f"@{b['username']}" if b.get("username") else f"ID: `{uid}`"
+        mention = f"**{user_link(uid, name)}**"
+        template = shuffled_wishes[idx % len(shuffled_wishes)]
+        wish_body = template.format(mention=mention, uname=uname_str)
+
+        caption = (
+            f"🎂🎉 **HAPPY BIRTHDAY!** 🎉🎂\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"👤 **Name:** {mention}\n"
+            f"🆔 **Account:** {uname_str}\n\n"
+            f"{wish_body}"
+        )
+
+        pfp_path = await get_user_profile_photo_file(uid, "hbd")
+        sent_msg = None
         try:
-            await app.send_message(
-                TARGET_GROUP_ID,
-                f"🎂🎉 **HAPPY BIRTHDAY!** 🎉🎂\n"
-                f"━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"ဒီနေ့ဟာ အဖွဲ့သား {mentions} ရဲ့ မွေးနေ့လေး ဖြစ်ပါတယ်!\n\n"
-                f"ပျော်ရွှင်စရာ မွေးနေ့လေးဖြစ်ပြီး စိတ်ချမ်းသာ ကိုယ်ကျန်းမာစွာနဲ့ လိုအင်ဆန္ဒတွေ အားလုံး ပြည့်ဝပါစေလို့ **Admin Team မှ** ဆုတောင်းဂုဏ်ပြုပေးလိုက်ပါတယ် 🥂✨",
-                parse_mode=ParseMode.MARKDOWN,
-                **topic_arg
-            )
-        except Exception as e:
-            print(f"⚠️ HBD Send ERR: {e}")
-
-    if today_annis:
-        for yrs, r in today_annis:
-            p1 = user_link(r["uid1"], r["name1"])
-            p2 = user_link(r["uid2"], r["name2"])
-            yr_txt = f"**{yrs} နှစ်ပြည့်**" if yrs > 0 else "အထူး"
-            try:
-                await app.send_message(
+            if pfp_path and os.path.exists(pfp_path):
+                sent_msg = await app.send_photo(
                     TARGET_GROUP_ID,
-                    f"💑🥂 **HAPPY ANNIVERSARY!** 🥂💑\n"
-                    f"━━━━━━━━━━━━━━━━━━━━━━\n"
-                    f"ဒီနေ့ဟာ **{p1}** ❤️ **{p2}** တို့ရဲ့ {yr_txt} နှစ်ပတ်လည်နေ့လေး ဖြစ်ပါတယ်!\n\n"
-                    f"နောင်နှစ်ပေါင်းများစွာတိုင်အောင် အခုလိုပဲ ပျော်ပျော်ရွှင်ရွှင် ချစ်ချစ်ခင်ခင်နဲ့ လက်တွဲသွားနိုင်ကြပါစေလို့ **Admin Team မှ** ဂုဏ်ပြုဆုတောင်းပေးလိုက်ပါတယ် 💖✨",
+                    photo=pfp_path,
+                    caption=caption,
                     parse_mode=ParseMode.MARKDOWN,
                     **topic_arg
                 )
-            except Exception as e:
-                print(f"⚠️ Anni Send ERR: {e}")
+            else:
+                sent_msg = await app.send_message(
+                    TARGET_GROUP_ID,
+                    caption,
+                    parse_mode=ParseMode.MARKDOWN,
+                    **topic_arg
+                )
+        except Exception as e:
+            print(f"⚠️ HBD Send ERR ({uid}): {e}")
+        finally:
+            if pfp_path and os.path.exists(pfp_path):
+                os.remove(pfp_path)
+
+        if sent_msg:
+            state["celebration_links"][f"hbd_{uid}"] = build_topic_post_link(sent_msg.id, CELEBRATION_TOPIC_ID)
+        await asyncio.sleep(1.0)
+
+    # 2. Anniversary အတွဲများအတွက် Profile ပုံ ၂ ပုံယူပြီး Topic 428589 သို့ ပို့ခြင်း (Pin မထိုးပါ)
+    for yrs, r in today_annis:
+        uid1, name1 = int(r["uid1"]), r["name1"]
+        uid2, name2 = int(r["uid2"]), r["name2"]
+        u1_str = f"@{r['user1']}" if r.get("user1") else f"ID: `{uid1}`"
+        u2_str = f"@{r['user2']}" if r.get("user2") else f"ID: `{uid2}`"
+        p1 = f"**{user_link(uid1, name1)}**"
+        p2 = f"**{user_link(uid2, name2)}**"
+        yr_txt = f"**{yrs} နှစ်ပြည့်**" if yrs > 0 else "အထူး"
+
+        caption = (
+            f"💑🥂 **HAPPY ANNIVERSARY!** 🥂💑\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"💞 **Couple:** {p1} ({u1_str}) ❤️ {p2} ({u2_str})\n\n"
+            f"ဒီနေ့ဟာ {p1} နဲ့ {p2} တို့ရဲ့ {yr_txt} နှစ်ပတ်လည်နေ့လေး ဖြစ်ပါတယ်!\n\n"
+            f"နောင်နှစ်ပေါင်းများစွာတိုင်အောင် အခုလိုပဲ ပျော်ပျော်ရွှင်ရွှင် ချစ်ချစ်ခင်ခင်နဲ့ လက်တွဲသွားနိုင်ကြပါစေလို့ **Admin Team မှ** ဂုဏ်ပြုဆုတောင်းပေးလိုက်ပါတယ် 💖✨"
+        )
+
+        pfp1 = await get_user_profile_photo_file(uid1, "rs1")
+        pfp2 = await get_user_profile_photo_file(uid2, "rs2")
+        valid_photos = [p for p in (pfp1, pfp2) if p and os.path.exists(p)]
+        sent_msg = None
+        pair_key = f"rs_{uid1}_{uid2}"
+
+        try:
+            if len(valid_photos) >= 2:
+                media = [
+                    InputMediaPhoto(valid_photos[0], caption=caption, parse_mode=ParseMode.MARKDOWN),
+                    InputMediaPhoto(valid_photos[1])
+                ]
+                sent_list = await app.send_media_group(
+                    TARGET_GROUP_ID,
+                    media=media,
+                    **topic_arg
+                )
+                if sent_list:
+                    sent_msg = sent_list[0]
+            elif len(valid_photos) == 1:
+                sent_msg = await app.send_photo(
+                    TARGET_GROUP_ID,
+                    photo=valid_photos[0],
+                    caption=caption,
+                    parse_mode=ParseMode.MARKDOWN,
+                    **topic_arg
+                )
+            else:
+                sent_msg = await app.send_message(
+                    TARGET_GROUP_ID,
+                    caption,
+                    parse_mode=ParseMode.MARKDOWN,
+                    **topic_arg
+                )
+        except Exception as e:
+            print(f"⚠️ Anni Send ERR: {e}")
+        finally:
+            for p in valid_photos:
+                if os.path.exists(p):
+                    os.remove(p)
+
+        if sent_msg:
+            state["celebration_links"][pair_key] = build_topic_post_link(sent_msg.id, CELEBRATION_TOPIC_ID)
+        await asyncio.sleep(1.0)
 
     state["wished_date"] = today_key
+    await save_backup_to_log(f"Celebrations Posted ({today_key})")
+
+# ================= GENERAL TOPIC (ID 1) ROTATING SHORT WISHES =================
+async def send_rotating_short_wish():
+    now = get_now()
+    today_bdays = get_today_birthdays(now)
+    today_annis = get_today_anniversaries(now)
+
+    items = []
+    for b in today_bdays:
+        items.append(("hbd", f"hbd_{b['uid']}", b))
+    for yrs, r in today_annis:
+        items.append(("rs", f"rs_{r['uid1']}_{r['uid2']}", r))
+
+    if not items:
+        return
+
+    # ၁ ယောက်/၁ တွဲတည်းဆို မိနစ် ၃၀ (1800s)၊ ၂ ယောက်နှင့်အထက်ဆို ၁၅ မိနစ် (900s) ခြားမည်
+    interval_sec = 1800 if len(items) == 1 else 900
+    now_ts = now.timestamp()
+    if now_ts - state.get("last_wish_sent_ts", 0.0) < (interval_sec - 30):
+        return
+
+    turn = state.get("wish_turn_index", 0) % len(items)
+    kind, key, data = items[turn]
+    state["wish_turn_index"] = (turn + 1) % len(items)
+
+    # နောက်တစ်ကြိမ် သူ့အလှည့်ပြန်ရောက်မှ သူ့စာအဟောင်းကို ဖျက်မည်
+    old_msg_id = state.get("last_wish_msgs", {}).get(key)
+    if old_msg_id:
+        try:
+            await app.delete_messages(TARGET_GROUP_ID, old_msg_id)
+        except Exception:
+            pass
+
+    post_link = state.get("celebration_links", {}).get(key, "")
+
+    if kind == "hbd":
+        uid = int(data["uid"])
+        safe_name = clean_md(data["name"])
+        target_url = post_link if post_link else f"tg://user?id={uid}"
+        linked_name = f"**[{safe_name}]({target_url})**"
+        text = random.choice(HBD_SHORT_TEMPLATES).format(link=linked_name)
+    else:
+        uid1, uid2 = int(data["uid1"]), int(data["uid2"])
+        safe_n1 = clean_md(data["name1"])
+        safe_n2 = clean_md(data["name2"])
+        url1 = post_link if post_link else f"tg://user?id={uid1}"
+        url2 = post_link if post_link else f"tg://user?id={uid2}"
+        l1 = f"**[{safe_n1}]({url1})**"
+        l2 = f"**[{safe_n2}]({url2})**"
+        text = random.choice(ANNI_SHORT_TEMPLATES).format(link1=l1, link2=l2)
+
+    gen_arg = {"reply_to_message_id": GENERAL_TOPIC_ID} if GENERAL_TOPIC_ID and GENERAL_TOPIC_ID > 1 else {}
+    try:
+        sent = await app.send_message(
+            TARGET_GROUP_ID,
+            text,
+            parse_mode=ParseMode.MARKDOWN,
+            disable_web_page_preview=True,
+            **gen_arg
+        )
+        state.setdefault("last_wish_msgs", {})[key] = sent.id
+        state["last_wish_sent_ts"] = now_ts
+    except Exception as e:
+        print(f"⚠️ Short wish send ERR: {e}")
 
 async def check_daily_rollover(now: datetime.datetime):
     today_key = now.strftime("%Y-%m-%d")
     if state["current_date"] and state["current_date"] != today_key:
-        # Group ထဲမရှိတော့သော Member များ၏ စာရင်းကို အော်တိုရှင်းလင်းမည်
         await cleanup_all_departed_members()
 
         if state["chat_counts"]:
@@ -876,7 +1074,6 @@ async def member_self_add_birthday(client, message):
     name = message.from_user.first_name or "User"
     uname = message.from_user.username or ""
 
-    # Owner မဟုတ်လျှင် တစ်ကြိမ်သာ ထည့်ခွင့်ပြုမည်
     if uid != OWNER_ID:
         already_exists = any(int(b["uid"]) == uid for b in state["birthdays"])
         if already_exists:
@@ -1178,6 +1375,7 @@ async def start_scheduler():
     scheduler = AsyncIOScheduler(timezone=MM_TZ)
     scheduler.add_job(rotate_board_page, "interval", minutes=2)
     scheduler.add_job(update_external_data, "interval", minutes=15)
+    scheduler.add_job(send_rotating_short_wish, "interval", minutes=5)
     scheduler.start()
 
 async def main():
