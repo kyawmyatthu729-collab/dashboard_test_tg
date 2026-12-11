@@ -180,7 +180,7 @@ async def cleanup_all_departed_members() -> int:
         await save_backup_to_log(f"Auto Cleanup ({removed_users} departed members removed)")
     return removed_users
 
-# ================= EXACT MYANMAR CALENDAR & GLOBAL OBSERVANCES =================
+# ================= EXACT MYANMAR CALENDAR & 12-MONTH FESTIVALS =================
 def to_myanmar_digits(num: int) -> str:
     mm_digits = "၀၁၂၃၄၅၆၇၈၉"
     return "".join(mm_digits[int(d)] for d in str(num))
@@ -246,19 +246,23 @@ FIXED_OBSERVANCES = {
     (12, 31): "🥂 နှစ်ဟောင်းကြိုဆိုနှုတ်ဆက်ပွဲ (New Year's Eve)"
 }
 
+# မြန်မာ ၁၂ လ အပြည့်အစုံ (တန်ခူး မှ တပေါင်း အထိ)
 MYANMAR_LUNAR_FESTIVALS = {
+    (1, 15): "💦 တန်ခူးလပြည့် (အတာရေသဘင် / နှစ်သစ်ကူးအခါတော်နေ့)",
     (2, 15): "🌳 ကဆုန်လပြည့် (ဗုဒ္ဓနေ့ / ညောင်ရေသွန်းပွဲ)",
-    (3, 15): "📜 နယုန်လပြည့် (မဟာသမယအခါတော်နေ့)",
-    (4, 15): "☸️ ဝါဆိုလပြည့် (ဓမ္မစကြာအခါတော်နေ့)",
-    (5, 15): "🙏 ဝါခေါင်လပြည့် (မေတ္တာအခါတော်နေ့)",
-    (6, 15): "🪷 တော်သလင်းလပြည့် (ဂရုဓမ္မအခါတော်နေ့)",
+    (3, 15): "📜 နယုန်လပြည့် (မဟာသမယအခါတော်နေ့ / စာပြန်ပွဲ)",
+    (4, 15): "☸️ ဝါဆိုလပြည့် (ဓမ္မစကြာအခါတော်နေ့ / ပဉ္စင်းခံပွဲ)",
+    (5, 15): "🙏 ဝါခေါင်လပြည့် (မေတ္တာအခါတော်နေ့ / စာရေးတံမဲပွဲ)",
+    (6, 15): "🪷 တော်သလင်းလပြည့် (ဂရုဓမ္မအခါတော်နေ့ / လှေပြိုင်ပွဲ)",
     (7, 14): "🪔 သီတင်းကျွတ် မီးထွန်းပွဲ အဖိတ်နေ့",
-    (7, 15): "🪔 သီတင်းကျွတ်လပြည့် (အဘိဓမ္မာအခါတော်နေ့)",
+    (7, 15): "🪔 သီတင်းကျွတ်လပြည့် (အဘိဓမ္မာအခါတော်နေ့ / မီးထွန်းပွဲ)",
     (7, 16): "🪔 သီတင်းကျွတ် လပြည့်ကျော် ၁ ရက်",
     (8, 14): "🏮 တန်ဆောင်တိုင် မီးထွန်းပွဲ အဖိတ်နေ့",
-    (8, 15): "🏮 တန်ဆောင်မုန်းလပြည့် (သာမညဖလအခါတော်နေ့)",
+    (8, 15): "🏮 တန်ဆောင်မုန်းလပြည့် (သာမညဖလအခါတော်နေ့ / ကထိန်ပွဲ)",
     (8, 25): "🇲🇲 အမျိုးသားအောင်ပွဲနေ့ (National Day)",
     (9, 1): "✍️ နတ်တော်လဆန်း ၁ ရက် (စာဆိုတော်နေ့)",
+    (9, 15): "📖 နတ်တော်လပြည့် (ဓမ္မစာဆိုတော်များနေ့)",
+    (10, 15): "🐎 ပြာသိုလပြည့် (မြင်းခင်းသဘင်ပွဲ / ရှင်တစ်ထောင်အခါတော်နေ့)",
     (11, 15): "🍚 တပို့တွဲလပြည့် (ထမနဲပွဲ / ဩဝါဒပါတိမောက်နေ့)",
     (12, 15): "🏖️ တပေါင်းလပြည့် (သဲပုံစေတီပွဲ / မြတ်ဗုဒ္ဓပြည်တော်ဝင်နေ့)"
 }
@@ -721,18 +725,36 @@ HBD_LONG_TEMPLATES = [
     "Special Birthday Wishes to {mention} ({uname})! 🥳✨\n\nနှစ်သစ်တစ်နှစ် တိုးလာတာနဲ့အမျှ အောင်မြင်မှုအသစ်တွေ၊ ပျော်ရွှင်စရာ အမှတ်တရကောင်းတွေ အများကြီး ပိုင်ဆိုင်နိုင်ပါစေလို့ **Admin Team မှ** ဂုဏ်ပြုဆုတောင်းပေးလိုက်ပါတယ် 🎁🥂"
 ]
 
+# General Chat (Topic 1) ထဲကျမည့် စာတိုများ (Random ရွေးထုတ်ပေးမည်)
 HBD_SHORT_TEMPLATES = [
     "🎂 မွေးနေ့မှာ ပျော်ရွှင်ပါစေ {link} ရေ 🎉",
     "🥳 Happy Birthday ပါ {link} ရေ 🥂✨",
     "🎂 ပျော်ရွှင်စရာ မွေးနေ့လေး ဖြစ်ပါစေ {link} 💖",
     "🎈 မွေးနေ့မှစ၍ လိုအင်ဆန္ဒတွေ ပြည့်ဝပါစေ {link} 🌟",
-    "🍰 Happy Birthday to you {link} 🥳🎁"
+    "🍰 Happy Birthday to you {link} 🥳🎁",
+    "🎊 မွေးနေ့မင်္ဂလာပါ {link} ရေ၊ အမြဲပျော်ရွှင်ပါစေ ✨",
+    "💐 ဒီနေ့မွေးနေ့ရှင် {link} တစ်ယောက် အပျော်ရွှင်ဆုံးဖြစ်ပါစေ 🎂",
+    "🥂 ကျန်းမာပျော်ရွှင်ပြီး အောင်မြင်မှုတွေ ပိုင်ဆိုင်ပါစေ {link} ရေ 🎉",
+    "🎁 Happy Birthday {link}! မွေးနေ့ဆုတောင်းများစွာ ပို့သလိုက်ပါတယ် 💖",
+    "🌟 နှစ်သစ်တစ်နှစ်မှာ ကံကောင်းခြင်းတွေချည်း ကြုံတွေ့ပါစေ {link} ရေ 🥳",
+    "🎂 ချစ်ခင်ရသူတွေနဲ့အတူ ပျော်ရွှင်စရာ မွေးနေ့လေး ဖြတ်သန်းနိုင်ပါစေ {link} 🎈",
+    "✨ စိတ်ချမ်းသာ ကိုယ်ကျန်းမာနဲ့ ပြည့်စုံပါစေ မွေးနေ့ရှင် {link} ရေ 🍰",
+    "🥳 ဒီနေ့ရဲ့ အထူးခြားဆုံး မွေးနေ့ရှင် {link} ကို ဂုဏ်ပြုလိုက်ပါတယ် 🎊",
+    "💖 ရည်မှန်းချက်တွေ အားလုံး အမြန်ဆုံး ပြည့်ဝပါစေ {link} ရေ 🎂",
+    "🎉 ပျော်ရွှင်စရာ မွေးနေ့ရက်မြတ်လေး ဖြစ်ပါစေ {link} 🥂🌟"
 ]
 
 ANNI_SHORT_TEMPLATES = [
     "💑 Happy Anniversary ပါ {link1} ❤️ {link2} တို့ရေ 🥂✨",
     "💖 ထာဝရ ပျော်ရွှင်ချစ်ခင်ကြပါစေ {link1} ❤️ {link2} 🌹",
-    "🥂 နှစ်ပတ်လည်နေ့လေးမှာ ပျော်ရွှင်ကြပါစေ {link1} ❤️ {link2} 💕"
+    "🥂 နှစ်ပတ်လည်နေ့လေးမှာ ပျော်ရွှင်ကြပါစေ {link1} ❤️ {link2} 💕",
+    "💞 နောင်နှစ်ပေါင်းများစွာတိုင် လက်တွဲမြဲကြပါစေ {link1} ❤️ {link2} ✨",
+    "💐 Happy Anniversary to {link1} ❤️ {link2}! အမြဲချစ်ခင်ကြပါစေ 🎉",
+    "💍 ချစ်ခြင်းမေတ္တာတွေ အမြဲတိုးပွားနေပါစေ {link1} ❤️ {link2} 🥂",
+    "✨ ဒီနေ့နှစ်ပတ်လည်နေ့လေးကစပြီး အမြဲပျော်ရွှင်ကြပါစေ {link1} ❤️ {link2} 💖",
+    "🌹 အခက်အခဲမှန်သမျှ အတူတူ ကျော်ဖြတ်နိုင်ကြပါစေ {link1} ❤️ {link2} 💕",
+    "🎊 ဂုဏ်ယူပါတယ် {link1} ❤️ {link2} တို့ရေ၊ Happy Anniversary ပါ 🥂",
+    "💝 အေးချမ်းပျော်ရွှင်တဲ့ နှစ်ပတ်လည်နေ့လေး ဖြစ်ပါစေ {link1} ❤️ {link2} 🌟"
 ]
 
 async def get_user_profile_photo_file(uid: int, tag: str):
@@ -748,6 +770,7 @@ async def get_user_profile_photo_file(uid: int, tag: str):
 
 async def send_daily_celebrations(now: datetime.datetime):
     today_key = now.strftime("%Y-%m-%d")
+    date_display = now.strftime("%d %b %Y")
 
     # ရက်အသစ်ပြောင်းလျှင် ယနေ့ မှတ်တမ်းဟောင်းများကို Reset လုပ်မည်
     if state.get("wished_date") != today_key:
@@ -783,6 +806,7 @@ async def send_daily_celebrations(now: datetime.datetime):
         caption = (
             f"🎂🎉 **HAPPY BIRTHDAY!** 🎉🎂\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"📅 **Date:** `{date_display}`\n"
             f"👤 **Name:** {mention}\n"
             f"🆔 **Account:** {uname_str}\n\n"
             f"{wish_body}"
@@ -831,10 +855,12 @@ async def send_daily_celebrations(now: datetime.datetime):
         p1 = f"**{user_link(uid1, name1)}**"
         p2 = f"**{user_link(uid2, name2)}**"
         yr_txt = f"**{yrs} နှစ်ပြည့်**" if yrs > 0 else "အထူး"
+        yr_badge = f" ({yrs} နှစ်ပြည့်)" if yrs > 0 else ""
 
         caption = (
             f"💑🥂 **HAPPY ANNIVERSARY!** 🥂💑\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"📅 **Date:** `{date_display}`{yr_badge}\n"
             f"💞 **Couple:** {p1} ({u1_str}) ❤️ {p2} ({u2_str})\n\n"
             f"ဒီနေ့ဟာ {p1} နဲ့ {p2} တို့ရဲ့ {yr_txt} နှစ်ပတ်လည်နေ့လေး ဖြစ်ပါတယ်!\n\n"
             f"နောင်နှစ်ပေါင်းများစွာတိုင်အောင် အခုလိုပဲ ပျော်ပျော်ရွှင်ရွှင် ချစ်ချစ်ခင်ခင်နဲ့ လက်တွဲသွားနိုင်ကြပါစေလို့ **Admin Team မှ** ဂုဏ်ပြုဆုတောင်းပေးလိုက်ပါတယ် 💖✨"
@@ -1118,7 +1144,6 @@ async def member_self_add_birthday(client, message):
         f"✅ {user_link(uid, name)} ၏ မွေးနေ့ (`{day} {month}`) ကို စာရင်းသွင်းလိုက်ပါပြီ 🎂",
         parse_mode=ParseMode.MARKDOWN
     )
-    # ယနေ့မွေးနေ့ဖြစ်ပါက Topic 428589 တွင် ချက်ချင်း ဆုတောင်းပို့စ်တင်ပေးမည်
     await send_daily_celebrations(get_now())
 
 # ================= OWNER-ONLY COMMANDS =================
@@ -1222,7 +1247,6 @@ async def add_birthday(client, message):
     state["birthdays"].append({"uid": uid, "name": name, "username": uname, "day": int(day), "month": month})
     await save_backup_to_log(f"Auto Backup (Owner Add HBD): {name}")
     await message.reply(f"✅ {user_link(uid, name)} ရဲ့ မွေးနေ့ (`{day} {month}`) ကို စာရင်းသွင်းပြီး Log Channel တွင် သိမ်းဆည်းပြီးပါပြီ။", parse_mode=ParseMode.MARKDOWN)
-    # ယနေ့မွေးနေ့ဖြစ်ပါက Topic 428589 တွင် ချက်ချင်း ဆုတောင်းပို့စ်တင်ပေးမည်
     await send_daily_celebrations(get_now())
 
 @app.on_message(filters.command("hbdlist") & owner_only)
@@ -1300,7 +1324,6 @@ async def add_relationship(client, message):
     p1 = user_link(uid1, name1)
     p2 = user_link(uid2, name2)
     await message.reply(f"💑 {p1} ❤️ {p2} အတွဲကို (`{day} {month} {year}`) မှစတင်၍ စာရင်းသွင်းပြီး Log Channel တွင် သိမ်းဆည်းပြီးပါပြီ။", parse_mode=ParseMode.MARKDOWN)
-    # ယနေ့ Anniversary ဖြစ်ပါက Topic 428589 တွင် ချက်ချင်း ဂုဏ်ပြုပို့စ်တင်ပေးမည်
     await send_daily_celebrations(get_now())
 
 @app.on_message(filters.command("rslist") & owner_only)
